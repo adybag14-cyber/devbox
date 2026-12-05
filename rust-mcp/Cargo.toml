@@ -30,7 +30,7 @@ tempfile = "3.23"
 tower-http = { version = "0.7", features = ["trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-url = "2.5"
+url = "2.5.9"
 uuid = { version = "1.18", features = ["v4"] }
 fs2 = "0.4"
 
@@ -50,7 +50,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31", features = ["process", "signal", "resource", "user"] }
+nix = { version = "0.32", features = ["process", "signal", "resource", "user"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 sysinfo = "0.38"
