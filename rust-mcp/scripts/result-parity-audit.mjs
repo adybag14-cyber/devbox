@@ -194,6 +194,8 @@ const startRust = async () => {
   }
 };
 
+const terminalStatuses = new Set(["succeeded", "failed", "cancelled", "timed_out", "interrupted"]);
+
 const volatileTimingKeys = new Set([
   "waited_ms", "waitedMs", "queue_wait_ms", "elapsed_ms", "elapsedMs",
   "average_queue_wait_ms", "max_queue_wait_ms",
@@ -289,6 +291,20 @@ const normalizeImplementationDiagnostics = (name, value) => {
   const data = cloned?.data;
   if (!data || typeof data !== "object") return cloned;
   for (const key of ["runnerProcessInstance", "childProcessInstance", "processInstance"]) delete data[key];
+  if (name === "devbox_job_status" && terminalStatuses.has(data.status)) {
+    // Independent maintenance passes can decorate either terminal journal first.
+    // Their timestamp and JS disk-accounting cache do not change the job result.
+    // Keep malformed values visible and preserve an actual compaction (true).
+    if (typeof data.maintenanceReconciledAtUtc === "string"
+      && Number.isFinite(Date.parse(data.maintenanceReconciledAtUtc))) {
+      delete data.maintenanceReconciledAtUtc;
+    }
+    if (typeof data.maintenanceBytes === "number"
+      && Number.isSafeInteger(data.maintenanceBytes) && data.maintenanceBytes >= 0) {
+      delete data.maintenanceBytes;
+    }
+    if (!Object.hasOwn(data, "legacyLogsCompacted")) data.legacyLogsCompacted = false;
+  }
   if (name !== "devbox_status") return cloned;
   for (const key of [
     "capabilities",
@@ -358,6 +374,50 @@ const normalizedResult = (name, result) => ({
   content: normalizeText(name, result),
 });
 
+// Exercise both structured and rendered JSON through the real audit comparator.
+// This reproduces maintenance landing between the two terminal-status reads.
+{
+  const data = {
+    status: "cancelled", runnerAlive: false, exitCode: null,
+    error: "Job cancelled by request.",
+    logs: { stdout: { totalBytes: 0 }, stderr: { totalBytes: 0 } },
+  };
+  const result = (job) => ({
+    structuredContent: { ok: true, data: job },
+    content: [{ type: "text", text: `Job status.\n\n${JSON.stringify(job)}` }],
+  });
+  const normalized = (job, name = "devbox_job_status") => normalizedResult(name, result(job));
+  const maintained = {
+    ...data, legacyLogsCompacted: false,
+    maintenanceReconciledAtUtc: "2026-12-05T16:00:00.000Z",
+  };
+  for (const status of terminalStatuses) {
+    assert.deepEqual(normalized({ ...data, status }), normalized({ ...maintained, status }),
+      `Maintenance timing must not change a ${status} result`);
+  }
+  assert.deepEqual(normalized(data), normalized({ ...maintained, maintenanceBytes: 2048 }));
+  assert.deepEqual(normalized(maintained), normalized({
+    ...maintained, maintenanceReconciledAtUtc: "2026-12-05T16:01:00.000Z",
+  }));
+  for (const change of [
+    { legacyLogsCompacted: true }, { legacyLogsCompacted: null },
+    { maintenanceReconciledAtUtc: "invalid" }, { maintenanceBytes: -1 }, { maintenanceBytes: 0.5 },
+    { status: "failed" }, { runnerAlive: true }, { childAlive: true },
+    { terminationPending: true }, { exitCode: 1 }, { error: "Different failure." },
+    { logs: { stdout: { totalBytes: 1 }, stderr: { totalBytes: 0 } } },
+  ]) {
+    assert.notDeepEqual(normalized(data), normalized({ ...maintained, ...change }),
+      `Observable job difference must survive: ${JSON.stringify(change)}`);
+  }
+  assert.notDeepEqual(normalized({ ...data, status: "running" }),
+    normalized({ ...maintained, status: "running" }));
+  assert.notDeepEqual(normalized(data, "unrelated_tool"),
+    normalized(maintained, "unrelated_tool"));
+  assert.equal(Object.hasOwn(data, "legacyLogsCompacted"), false,
+    "Normalization must not mutate the source result");
+  assert.equal(maintained.maintenanceReconciledAtUtc, "2026-12-05T16:00:00.000Z");
+}
+
 const normalizedCaptureResult = (result) => {
   const structured = structuredClone(result.structuredContent || {});
   if (structured.data && typeof structured.data === "object") {
@@ -389,7 +449,6 @@ let primaryError;
 let sideCleanupError;
 let directoryFailures = [];
 const ownedJobs = [];
-const terminalStatuses = new Set(["succeeded", "failed", "cancelled", "timed_out", "interrupted"]);
 const startOwnedJob = async (side, name, args) => {
   const result = await side.client.callTool({ name, arguments: args });
   const id = result.structuredContent?.data?.id;
