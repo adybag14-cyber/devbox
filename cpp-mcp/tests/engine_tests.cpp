@@ -572,6 +572,33 @@ int main(int argc, char** argv) {
         const auto stopped = data(invoke(base, "devbox_stop"));
         require(stopped.contains("controlMessage") && process_alive(process_id()),
                 "host lifecycle stop preserves serving process");
+        {
+            // The monitor samples scheduler state asynchronously. Wait for a new
+            // idle sample after the preceding slot-saturation and durable-job
+            // checks, so the two status calls below compare the same stable state.
+            ExecutionScheduler scheduler(SchedulerConfig::from(*config));
+            const auto settled_after = static_cast<std::int64_t>(unix_millis());
+            const auto deadline = Clock::now() + Millis(10000);
+            Json live;
+            Json cached;
+            bool settled = false;
+            while (Clock::now() < deadline) {
+                live = scheduler.snapshot();
+                cached = data(invoke(base, "devbox_status_summary"))["execution"];
+                const auto sampled_at = parse_utc(json_string(cached, "sampledAtUtc"));
+                if (live["occupied"] == 0 && live["global_queued"] == 0 &&
+                    live["watch_occupied"] == 0 && cached["occupied"] == 0 &&
+                    cached["global_queued"] == 0 && cached["watch_occupied"] == 0 &&
+                    cached["available"] == true && cached["ok"] == true &&
+                    cached["stale"] == false && sampled_at && *sampled_at >= settled_after) {
+                    settled = true;
+                    break;
+                }
+                std::this_thread::sleep_for(Millis(25));
+            }
+            require(settled, "Scheduler cache did not observe the idle test scheduler: live=" +
+                                 live.dump() + ", cached=" + cached.dump());
+        }
         auto status = data(invoke(base, "devbox_status"));
         require(status["executionStore"]["ok"] == true &&
                     status["performance"]["process"]["pid"] == process_id(),
