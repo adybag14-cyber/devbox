@@ -6,5 +6,10 @@
   "rust": "1.97.1",
   "features": [],
   "pcre2": false,
-  "profile": "release-lto"
+  "profile": "release-lto",
+  "dependencyLock": {
+    "descriptor": "patches/ripgrep-cargo-lock.json",
+    "descriptorSha256": "4ee3d7c9f289f78bb0ba18309e1ceba405199f2834660e5f15085356b929cc38",
+    "sha256": "00f7230844b2d93fe1173ba088dd5da19b0210b92d62a79bfc41d249ed91d2eb"
+  }
 }
