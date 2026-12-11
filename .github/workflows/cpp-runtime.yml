@@ -119,7 +119,7 @@ jobs:
       - name: Build and qualify optional ripgrep without PCRE2
         if: matrix.sanitizers == '0'
         run: |
-          node --test cpp-mcp/scripts/ripgrep-fixtures.test.mjs
+          node --test cpp-mcp/scripts/ripgrep-fixtures.test.mjs cpp-mcp/scripts/ripgrep-dependencies.test.mjs
           node cpp-mcp/scripts/build-ripgrep.mjs
       - name: Select Clang sanitizer compiler
         if: matrix.sanitizers == '1'
