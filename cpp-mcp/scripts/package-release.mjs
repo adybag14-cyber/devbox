@@ -9,9 +9,12 @@ import { runCheckedProcess } from '../../src/mcp-implementation.js';
 import {vulnerabilityReport} from './vulnerability-report.mjs';
 import {runtimeImports,assertCoreImports} from './runtime-imports.mjs';
 import {assertAndroidArtifactBinding} from './android-artifact-binding.mjs';
+import {readRipgrepDependencyLock,assertRipgrepDependencyProvenance,assertRipgrepLockedPackages} from './ripgrep-dependencies.mjs';
 
 assert.equal(process.platform, 'linux', 'Assemble release artifacts on the isolated Linux packaging runner');
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const ripgrepPin=JSON.parse(await readFile(path.join(repo,'cpp-mcp/bundled-ripgrep.json'),'utf8'));
+const ripgrepLock=await readRipgrepDependencyLock(ripgrepPin);
 const input = path.resolve(process.argv[2] || '.cpp-build/release-input');
 const output = path.resolve(process.argv[3] || '.cpp-build/release-assets');
 const run = async (file, args) => (await runCheckedProcess(file, args,
@@ -96,6 +99,7 @@ try {
     const optionalNames=[];
     assert(Array.isArray(manifest.optionalTools)&&manifest.optionalTools.length<=1);
     for(const tool of manifest.optionalTools) {
+      assertRipgrepDependencyProvenance(tool,ripgrepPin,ripgrepLock);
       assert.equal(tool.name,'ripgrep');assert.equal(tool.releaseQualified,true);assert.equal(tool.pcre2,false);
       assert.equal(tool.file,`bin/devbox-rg${extension}`);assert.equal(tool.license,'share/devbox/ripgrep-NOTICES.txt');
       assert.equal(tool.sha256,manifest.build.bundledRipgrep.sha256);
@@ -276,6 +280,10 @@ try {
   await writeFile(path.join(output, 'build-provenance.json'), `${JSON.stringify({ schema: 1, implementation: 'cpp',
     gitSha: expectedSha, sourceTree: expectedTree, version, dependencyBaseline: baseline, targets: manifests }, null, 2)}\n`);
   const inventories=await Promise.all(Object.keys(targets).map(target=>readFile(path.join(output,`dependency-inventory-${target}.json`),'utf8').then(JSON.parse)));
+  for(const inventory of inventories) {
+    const bundled=inventory.dependencies.filter(item=>item.bundledTool==='ripgrep');
+    if(bundled.length)assertRipgrepLockedPackages(bundled,ripgrepLock.metadata);
+  }
   const vulnerabilities=await vulnerabilityReport(inventories);
   await writeFile(path.join(output,'vulnerability-report.json'),JSON.stringify(vulnerabilities,null,2)+'\n',{flag:'wx'});
   assert.equal(vulnerabilities.blockingFindings.length,0,'Affected or unresolved vulnerability findings block promotion; remediate and rerun');
