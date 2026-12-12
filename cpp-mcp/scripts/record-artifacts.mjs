@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { runCheckedProcess } from '../../src/mcp-implementation.js';
 import {collectDependencies} from './dependency-assurance.mjs';
 import {inspectRuntimeFile} from './runtime-imports.mjs';
+import {readRipgrepDependencyLock,assertRipgrepDependencyProvenance,assertRipgrepLockedPackages} from './ripgrep-dependencies.mjs';
 import {readAndroidBuildBinding, assertAndroidArtifactBinding} from './android-artifact-binding.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -68,6 +69,10 @@ const optionalTools=[],bundledTools=[];
 if(build.bundledRipgrep?.compiledIdentity) {
   assert.equal(build.bundledRipgrep.releaseQualified,true,'Local diagnostic tool builds are not release inputs');
   const tool=JSON.parse(await readFile(path.join(packageRoot,'share/devbox/bundled-ripgrep.json'),'utf8'));
+  const pin=JSON.parse(await readFile(path.join(repo,'cpp-mcp/bundled-ripgrep.json'),'utf8'));
+  const reviewed=await readRipgrepDependencyLock(pin);
+  assertRipgrepDependencyProvenance(tool,pin,reviewed);
+  assertRipgrepLockedPackages(tool.packages,reviewed.metadata);
   assert.equal(tool.qualified,true);assert.equal(tool.pcre2,false);assert.deepEqual(tool.features,[]);
   assert.equal(tool.sha256,build.bundledRipgrep.sha256);assert.equal(tool.source,build.bundledRipgrep.source);
   const fixtureBytes=await readFile(path.join(repo,'cpp-mcp/patches/ripgrep-atime-fixtures.json'));
@@ -82,7 +87,8 @@ if(build.bundledRipgrep?.compiledIdentity) {
   const notice=await readFile(path.join(packageRoot,'share/devbox',tool.license),'utf8');
   assert.equal(createHash('sha256').update(notice).digest('hex'),tool.noticeSha256);
   const runtime=await inspectRuntimeFile(path.join(packageRoot,file));
-  optionalTools.push({...build.bundledRipgrep,file,runtime,license:'share/devbox/'+tool.license,noticeSha256:tool.noticeSha256,testFixtures:tool.testFixtures});
+  optionalTools.push({...build.bundledRipgrep,file,runtime,license:'share/devbox/'+tool.license,noticeSha256:tool.noticeSha256,testFixtures:tool.testFixtures,
+    compiler:tool.compiler,target:tool.target,buildIdentity:tool.buildIdentity,dependencyLock:tool.dependencyLock});
   bundledTools.push({...tool,notice});
 }
 const assurance = await collectDependencies({
