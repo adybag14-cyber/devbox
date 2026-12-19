@@ -67,7 +67,9 @@ The extra server exposes `host_computer_video`. The native server continues to o
 | `open` | `window_id` | Private local viewer URL. Connecting the browser brings the target to the foreground. |
 | `status` | None | Session state and enabled options |
 | `close` | None | Ends the current viewer |
-| `clip` | `window_id`, optional `seconds` from 1 to 10 | Local MP4 path, frame count, target rate, final native still and its single-use observation ID |
+| `clip` | `window_id`, optional `seconds` from 1 to 10 | Local MP4 path, duration, frame count, skipped frames, target rate, final native still and its single-use observation ID |
+
+When capture is slow, the recorder preserves timestamps and reports missed samples in `skipped_frames`. If the last sample is missed, recording fails without publishing a shortened file.
 
 For an agent, close any viewer and call `host_computer_video` with `{"action":"clip","window_id":"<selected ID>","seconds":3}`. The client must be able to read the returned local file. [GPT-6.3 Astra video understanding](https://developers.openai.com/api/docs/guides/tools-video-understanding) uses `video_read` for files. Use the client's video reader or an authorized file handoff. The [live WebRTC API](https://developers.openai.com/api/docs/guides/voice-webrtc) is a separate OpenAI interface. Devbox makes no model API call. The local URL alone does not give a cloud model access to a stream or file.
 

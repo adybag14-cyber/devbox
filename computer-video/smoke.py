@@ -40,6 +40,9 @@ async def verify(session, page, window_id, control, port):
     if control:
         clip = await call("clip", window_id=window_id, seconds=2)
         with av.open(clip["path"]) as video:
+            stream = video.streams.video[0]
+            assert stream.duration * stream.time_base == clip["duration_seconds"] == 2
+            assert clip["frames"] + clip["skipped_frames"] == 2 * clip["fps"]
             frames = list(video.decode(video=0))
             assert len(frames) == clip["frames"] >= 2 and frames[0].width == 800
             assert not video.streams.audio and clip["observation_id"]
@@ -120,6 +123,25 @@ async def verify(session, page, window_id, control, port):
             await page.mouse.up()
             await page.wait_for_selector("#control:enabled")
             await screenshot("dropped")
+            # Cross the drag threshold once, then jitter within the click
+            # radius long enough to compact the point buffer several times.
+            await page.mouse.move(x + 220, y + 225)
+            await still.evaluate("""el => el.addEventListener('pointerdown', event => {
+                const {clientX, clientY, pointerId} = event;
+                for (let i = 0; i < 600; ++i) {
+                    el.dispatchEvent(new PointerEvent('pointermove', {
+                        pointerId, clientY, clientX: clientX + (i === 0 ? 10 : i % 2)
+                    }));
+                }
+            }, {once: true})""")
+            async with page.expect_response(url + "input") as returned:
+                await page.mouse.down()
+                await page.mouse.up()
+            response = await returned.value
+            gesture = response.request.post_data_json
+            assert response.ok and gesture["action"] == "drag"
+            assert len(gesture["path"]) <= 256 and {"x": 230, "y": 225} in gesture["path"]
+            await page.wait_for_selector("#control:enabled")
             await page.set_viewport_size({"width": 400, "height": 800})
             scaled = await still.bounding_box()
             assert scaled["width"] == 400 and scaled["height"] == 300

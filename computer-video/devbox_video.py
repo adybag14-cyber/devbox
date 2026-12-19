@@ -112,6 +112,7 @@ async def record(window, directory, seconds):
         stream.cctx.options = {"preset": "veryfast", "crf": "20", "tune": "zerolatency"}
         start = time.monotonic()
         count = 0
+        last_tick = -1
         for tick in range(seconds * FPS):
             due = start + tick / FPS
             if tick and time.monotonic() > due + 1 / FPS:
@@ -124,10 +125,13 @@ async def record(window, directory, seconds):
             frame.pts, frame.time_base = tick, Fraction(1, FPS)
             mux.mux(stream.encode(frame))
             count += 1
+            last_tick = tick
             if output.tell() > MAX_CLIP:
                 raise ValueError("Clip size limit exceeded")
         mux.mux(stream.encode())
-    if count < 2 or output.getbuffer().nbytes > MAX_CLIP:
+    # Frame count alone cannot distinguish gaps from a missing tail. A
+    # delayed capture must never publish an MP4 ending before the last tick.
+    if last_tick != seconds * FPS - 1 or count < 2 or output.getbuffer().nbytes > MAX_CLIP:
         raise ValueError("Incomplete or oversized recording")
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
@@ -144,6 +148,8 @@ async def record(window, directory, seconds):
         "path": str(Path(file.name).resolve()),
         "frames": count,
         "fps": FPS,
+        "duration_seconds": (last_tick + 1) / FPS,
+        "skipped_frames": seconds * FPS - count,
         "observation_id": window.observation,
         "window_id": window.window_id,
     }, image
@@ -248,16 +254,19 @@ class Viewer:
         try:
             await asyncio.wait_for(self.done.wait(), LIFETIME)
         except TimeoutError:
-            self.done.set()
+            pass
         finally:
+            self.done.set()
             self.live.set()
-            await self.pc.close()
-            await self.runner.cleanup()
+            try:
+                await self.pc.close()
+            finally:
+                await self.runner.cleanup()
 
     async def stop(self):
         self.done.set()
         if self.task:
-            await self.task
+            await asyncio.shield(self.task)
 
     async def page(self, request):
         if request.host != self.host:
@@ -350,6 +359,9 @@ class Viewer:
             image = await self.window.next(args)
         else:
             raise web.HTTPConflict()
+        # Expiry and peer loss can happen while the native call is in flight.
+        if self.done.is_set():
+            raise web.HTTPGone(text="Session ended. Observe again before further input.")
         self.ticket = secrets.token_urlsafe(18)
         return {"ticket": self.ticket, "image": f"data:{image.mimeType};base64,{image.data}"}
 
@@ -422,7 +434,7 @@ async def serve(client, args):
         else:
             viewer = Viewer(Window(client, args.window_id), args.allow_input)
             print(await viewer.start(), flush=True)
-            await viewer.task
+            await asyncio.shield(viewer.task)
     finally:
         if viewer:
             await viewer.stop()

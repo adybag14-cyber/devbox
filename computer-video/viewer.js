@@ -103,7 +103,7 @@ still.onpointerdown = event => {
   const start = point(event);
   if (!start) return;
   still.setPointerCapture(event.pointerId);
-  stroke = {id: event.pointerId, start: event.timeStamp, path: [start]};
+  stroke = {id: event.pointerId, start: event.timeStamp, path: [start], threshold: null};
 };
 still.onpointermove = event => {
   if (stroke?.id !== event.pointerId) return;
@@ -111,18 +111,23 @@ still.onpointermove = event => {
   if (!p) { stroke = null; return; }
   const last = stroke.path.at(-1);
   if (p.x === last.x && p.y === last.y) return;
-  if (stroke.path.length >= 255) stroke.path = stroke.path.filter((_, i) => i % 2 === 0);
+  // Keep the first point that made this a drag, even after multiple
+  // reductions and a return to the starting pixel.
+  const origin = stroke.path[0];
+  if (!stroke.threshold && Math.hypot(p.x - origin.x, p.y - origin.y) >= 4) stroke.threshold = p;
+  if (stroke.path.length >= 255)
+    stroke.path = stroke.path.filter((sample, i) => i % 2 === 0 || sample === stroke.threshold);
   stroke.path.push(p);
 };
 still.onlostpointercapture = still.onpointercancel = () => { stroke = null; };
 still.onpointerup = event => {
   if (stroke?.id !== event.pointerId) return;
-  const {path, start} = stroke;
+  const {path, start, threshold} = stroke;
   stroke = null;
   const p = point(event);
   if (!p) return;
   path.push(p);
-  const moved = path.some(q => Math.hypot(q.x - path[0].x, q.y - path[0].y) >= 4);
+  const moved = threshold !== null || Math.hypot(p.x - path[0].x, p.y - path[0].y) >= 4;
   if (moved) {
     if (mode.value === 'click')
       change('input', {action: 'drag', path, duration_ms: Math.min(5000, Math.max(100, Math.round(event.timeStamp - start)))});

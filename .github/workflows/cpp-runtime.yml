@@ -264,6 +264,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/video"
           "$RUNNER_TEMP/video/bin/python" -m pip install --only-binary=:all: -r computer-video/requirements.txt playwright==1.66.1
+          "$RUNNER_TEMP/video/bin/python" -B computer-video/test_video.py
           export DEVBOX_VIDEO_CHROMIUM="$(command -v google-chrome)"
           test -x "$DEVBOX_VIDEO_CHROMIUM"
           DEVBOX_TEST_VIDEO_PYTHON="$RUNNER_TEMP/video/bin/python" node cpp-mcp/scripts/x11-computer-smoke.mjs
