@@ -259,6 +259,14 @@ jobs:
           xvfb-run --auto-servernum --server-args='-screen 0 1280x800x24 -nolisten tcp' .cpp-build/ci/cpp-mcp/devbox-browser-tests --chromium-headed
           xvfb-run --auto-servernum --server-args='-screen 0 1280x800x24 -nolisten tcp' .cpp-build/ci/cpp-mcp/devbox-browser-tests --chromium-headed --compatibility
           node cpp-mcp/scripts/native-desktop-smoke.mjs
+      - name: Verify optional WebRTC viewer, MP4 and guarded input against native X11
+        if: matrix.name == 'Linux GCC' && github.event_name == 'pull_request'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/video"
+          "$RUNNER_TEMP/video/bin/python" -m pip install --only-binary=:all: -r computer-video/requirements.txt playwright==1.66.1
+          export DEVBOX_VIDEO_CHROMIUM="$(command -v google-chrome)"
+          test -x "$DEVBOX_VIDEO_CHROMIUM"
+          DEVBOX_TEST_VIDEO_PYTHON="$RUNNER_TEMP/video/bin/python" node cpp-mcp/scripts/x11-computer-smoke.mjs
       - name: Capture owned native Cocoa windows and display
         if: runner.os == 'macOS'
         run: node cpp-mcp/scripts/macos-capture-smoke.mjs

@@ -163,6 +163,19 @@ try {
   await until(()=>window.output().slice(beforeCancel).includes('key_down 65505\n'),()=>window.output());controller.abort();await cancelled;
   await until(()=>window.output().slice(beforeCancel).includes('key_up 65505\n'),()=>window.output());
   await observe();await act('click',{x:10,y:10});
+  if(process.env.DEVBOX_TEST_VIDEO_PYTHON) {
+    const from=window.output().length;
+    const verify=await runCheckedProcess(process.env.DEVBOX_TEST_VIDEO_PYTHON,
+      ['-B',path.join(repo,'computer-video/smoke.py'),String(port),id],{
+        cwd:root,timeoutMs:90000,label:'WebRTC, clip and control smoke',maxCaptureChars:24000
+      });
+    console.log(verify.stdout);
+    const events=window.output().slice(from);
+    assert.match(events,/motion 123 125\nbutton_down 1\nbutton_up 1/);
+    assert.match(events,/button_down 1[\s\S]*motion 582 238\nbutton_up 1/);
+    assert.match(events,/motion 120 150\nbutton_down 1\nbutton_up 1/);
+    await observe();
+  }
   await control('resize');await reject({action:'click',observation_id:observed.data.observation_id,x:10,y:10},/COMPUTER_STALE_OBSERVATION/);
   await observe();assert.equal(observed.data.image_width,720);
   display.handle.kill();await display.exited;

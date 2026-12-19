@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Devbox · Window viewer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/viewer.css">
+  <script type="module" src="/viewer.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true">
+        <path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" d="M16 2 29 9v14l-13 7L3 23V9zM3 9l13 7 13-7M16 16v14M10 6l13 7"/>
+      </svg>
+      <h1>Devbox <span>Window viewer</span></h1>
+      <strong id="status" role="status">Connecting</strong>
+    </header>
+    <section aria-label="Selected window">
+      <video muted playsinline autoplay aria-label="Live window video"></video>
+      <img hidden draggable="false" alt="Interactive snapshot of the selected window">
+      <p id="message">Waiting for video…</p>
+    </section>
+    <footer>
+      <div class="info">
+        <span id="size">WebRTC</span>
+        <span id="hint">No audio · One window</span>
+      </div>
+      <div class="actions">
+        <select hidden id="mode" aria-label="Pointer tool">
+          <option value="click">Click or drag</option>
+          <option value="double_click">Double click</option>
+          <option value="right">Right click</option>
+          <option value="move">Move pointer</option>
+        </select>
+        <button hidden id="save">Save 5s clip</button>
+        <button hidden id="control">Freeze &amp; control</button>
+        <button id="stop">End session</button>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>

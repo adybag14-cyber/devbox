@@ -1,0 +1,32 @@
+* { box-sizing: border-box }
+:root { color-scheme: dark; font: 15px/1.4 system-ui, sans-serif; color: #f3f5fa; background: #101317; --accent: #75e3c0 }
+body, h1, p { margin: 0 }
+main { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-width: 1680px; margin: auto }
+header, footer, .actions, .info { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
+header, footer { padding: 18px clamp(14px, 3vw, 40px) }
+header svg { color: var(--accent) }
+h1 { font-size: 18px; letter-spacing: -.4px; font-weight: 650 }
+h1 span { color: #bcc2cc; font-weight: 400; padding-left: 14px; border-left: 1px solid #3f454c; margin-left: 12px }
+strong { margin-left: auto; text-transform: uppercase; font: 600 12px ui-monospace, monospace; letter-spacing: .08em; color: #ffc680 }
+strong::before { content: ""; display: inline-block; margin-right: 8px; background: currentColor; border-radius: 50%; width: 7px; height: 7px }
+strong[data-live] { color: var(--accent) }
+section { position: relative; display: grid; place-items: center; min-height: 240px; background: #07090b; border-block: 1px solid #2a2f36 }
+video, img { position: absolute; max-width: 100%; max-height: 100%; user-select: none }
+img { cursor: crosshair; touch-action: none; outline: 2px solid var(--accent); outline-offset: -2px }
+#message { color: #c0c6d0; text-align: center; padding: 22px; max-width: 36rem }
+footer { justify-content: space-between; gap: 16px }
+.info { align-items: start; flex-direction: column; gap: 3px }
+#size { font: 14px ui-monospace, monospace }
+#hint { color: #acb4c2; font-size: 13px }
+button, select { cursor: pointer; font: 600 14px system-ui; padding: 11px 15px; border-radius: 8px; color: inherit; background: #252a33; border: 1px solid #3b424e }
+button:disabled, select:disabled { opacity: .55; cursor: default }
+button:enabled:hover, select:enabled:hover { filter: brightness(1.17) }
+#control { color: #0d2820; background: var(--accent); border-color: transparent }
+#stop { color: #ffb1aa; background: transparent }
+@media(max-width: 640px) {
+  h1 { font-size: 16px }
+  h1 span { margin-left: 6px; padding-left: 9px }
+  header svg { width: 24px }
+  button, select { padding: 10px 11px; flex: auto }
+  .actions { width: 100% }
+}

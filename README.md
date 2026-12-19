@@ -302,6 +302,11 @@ files, artifact uploads, bounded agent runs, WSL operations,
 [rendered browsing](docs/NATIVE_BROWSER.md). Research targets 100 source
 documents in Standard mode or 50 in Fast mode, with explicit partial coverage
 and citation evidence. See [the native agent runtime contract](docs/AGENT_RUNTIME.md).
+
+The optional [WebRTC viewer and MP4 companion](computer-video/README.md)
+streams one selected native window, supports guarded pointer input and
+provides local video clips for clients with video understanding.
+
 Native installations use C++ supervision; retained source-checkout deployments
 can use Guardian. Ordinary Devbox shell commands honor `HOST_SHELL` and inherit
 the service token, while explicit `host_exec` retains the administrative

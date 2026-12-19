@@ -4,6 +4,8 @@ The C++23 MCP exposes `host_computer_windows` and `host_computer_use` alongside 
 
 Windows uses native window/process APIs, SendInput and GDI/WIC JPEG screenshots. Linux uses XCB, XTEST and PNG screenshots. Existing capture tools remain available for read-only capture.
 
+For live video, see the optional [WebRTC viewer and MP4 companion](../computer-video/README.md). It can serve a local browser or expose `host_computer_video` over MCP stdio. The [capture benchmark](capture-pixels.md) covers Windows pixel conversion and JPEG latency.
+
 ## Services in Windows session 0
 
 A startup/S4U task runs in session 0 and cannot use the logged-in desktop directly. Keep the MCP service and Guardian in their existing service session. Run the **same immutable C++ executable** in the user's interactive session as a desktop worker, and set `DEVBOX_COMPUTER_USE_PIPE` in the MCP runtime environment to its local pipe name. Without that setting, a directly launched interactive MCP continues to execute CUA in its own process.
