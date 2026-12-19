@@ -22,6 +22,7 @@ async function post(operation, payload = {}) {
 function end(reason, notify = true) {
   if (ended) return;
   ended = true;
+  stroke = null;
   clearInterval(watchdog);
   if (owned && notify) post('close').catch(() => {});
   if (recorder?.state === 'recording') recorder.stop();
@@ -67,6 +68,8 @@ const watchdog = setInterval(() => {
 
 async function change(operation, args = {}) {
   if (busy || ended) return;
+  // A held pointer must never borrow the next still's control ticket.
+  stroke = null;
   busy = control.disabled = mode.disabled = save.disabled = true;
   try {
     const result = await post(operation, {...args, ticket});
@@ -103,7 +106,7 @@ still.onpointerdown = event => {
   const start = point(event);
   if (!start) return;
   still.setPointerCapture(event.pointerId);
-  stroke = {id: event.pointerId, start: event.timeStamp, path: [start], threshold: null};
+  stroke = {id: event.pointerId, start: event.timeStamp, path: [start], threshold: null, ticket};
 };
 still.onpointermove = event => {
   if (stroke?.id !== event.pointerId) return;
@@ -119,11 +122,15 @@ still.onpointermove = event => {
     stroke.path = stroke.path.filter((sample, i) => i % 2 === 0 || sample === stroke.threshold);
   stroke.path.push(p);
 };
-still.onlostpointercapture = still.onpointercancel = () => { stroke = null; };
+still.onlostpointercapture = still.onpointercancel = event => {
+  if (stroke?.id === event.pointerId) stroke = null;
+};
+mode.onchange = window.onresize = window.onblur = () => { stroke = null; };
 still.onpointerup = event => {
   if (stroke?.id !== event.pointerId) return;
-  const {path, start, threshold} = stroke;
+  const {path, start, threshold, ticket: original} = stroke;
   stroke = null;
+  if (original !== ticket) return;
   const p = point(event);
   if (!p) return;
   path.push(p);

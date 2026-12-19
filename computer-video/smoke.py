@@ -110,11 +110,32 @@ async def verify(session, page, window_id, control, port):
             rect = await still.bounding_box()
             assert rect["width"] == 800 and rect["height"] == 600
             x, y = rect["x"], rect["y"]
+            # A second input device can resume and freeze while a mouse is
+            # held. Releasing the original stroke must not act on the new still.
+            inputs = []
+            page.on(
+                "request", lambda req: inputs.append(req.method) if req.url == url + "input" else None
+            )
+            await page.mouse.move(x + 121, y + 123)
+            await page.mouse.down()
+            await page.locator("#control").evaluate("button => button.click()")
+            await page.get_by_text("Live", exact=True).wait_for()
+            async with page.expect_response(url + "freeze") as refreeze:
+                await page.locator("#control").evaluate("button => button.click()")
+            current = (await (await refreeze.value).json())["ticket"]
+            assert current != old
+            await still.wait_for(state="visible")
+            await page.mouse.up()
+            await page.wait_for_selector("#control:enabled")
+            assert not inputs, "Gesture crossed a frame change"
             await page.mouse.click(x + 123, y + 125)
             await page.wait_for_selector("#control:enabled")
+            assert inputs == ["POST"]
             assert (
                 await client.post(
-                    "input", headers=headers, json={"ticket": old, "action": "click", "x": 2, "y": 2}
+                    "input",
+                    headers=headers,
+                    json={"ticket": current, "action": "click", "x": 2, "y": 2},
                 )
             ).status_code == 409
             await page.mouse.move(x + 200, y + 235)
