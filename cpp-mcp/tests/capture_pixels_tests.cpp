@@ -26,6 +26,9 @@ std::vector<std::uint8_t> reference(const std::vector<std::uint8_t>& bgra, unsig
             const auto at = static_cast<std::size_t>(sy * sw + sx) * 3;
             std::copy_n(full.data() + at, 3, out.data() + (static_cast<std::size_t>(y) * w + x) * 3);
         }
+    // The former WIC path swapped R and B just before encoding.
+    for (std::size_t i = 0; i < out.size(); i += 3)
+        std::swap(out[i], out[i + 2]);
     return out;
 }
 
@@ -46,7 +49,7 @@ int main() {
                 const auto h = std::max(1u, static_cast<unsigned>(static_cast<std::uint64_t>(sh) * w / sw));
                 const auto expected = reference(bgra, sw, sh, w, h);
                 std::vector<std::uint8_t> actual(expected.size(), 0xcd);
-                devbox::sample_bgra_to_rgb(bgra, sw, sh, actual, w, h, [] {});
+                devbox::sample_bgra_to_bgr(bgra, sw, sh, actual, w, h, [] {});
                 require(actual == expected && bgra == saved);
                 ++cases;
             }
@@ -54,7 +57,7 @@ int main() {
         std::vector<std::uint8_t> source(8 * 8 * 4, 17), out(4 * 4 * 3, 0xcd);
         unsigned calls = 0;
         try {
-            devbox::sample_bgra_to_rgb(source, 8, 8, out, 4, 4, [&] {
+            devbox::sample_bgra_to_bgr(source, 8, 8, out, 4, 4, [&] {
                 if (++calls == 3)
                     throw std::runtime_error("cancelled fixture");
             });
@@ -68,7 +71,7 @@ int main() {
             out.assign(4 * 4 * 3, 0xcd);
             bool rejected = false;
             try {
-                devbox::sample_bgra_to_rgb(source, 8, 8, out, shape[0], shape[1], [] {});
+                devbox::sample_bgra_to_bgr(source, 8, 8, out, shape[0], shape[1], [] {});
             } catch (const std::invalid_argument&) {
                 rejected = true;
             }
@@ -77,7 +80,7 @@ int main() {
         }
         bool rejected = false;
         try {
-            devbox::sample_bgra_to_rgb({}, UINT32_MAX, UINT32_MAX, {}, 1, 1, [] {});
+            devbox::sample_bgra_to_bgr({}, UINT32_MAX, UINT32_MAX, {}, 1, 1, [] {});
         } catch (const std::invalid_argument&) {
             rejected = true;
         }

@@ -15,6 +15,49 @@
 #endif
 
 namespace devbox {
+Json computer_drag_path(const Json& args) {
+    const auto duration = json_uint(args, "duration_ms", 300);
+    const auto hold = json_uint(args, "hold_ms", 0), drop = json_uint(args, "drop_ms", 0);
+    if (duration > 5000 || hold > 5000 || drop > 5000 || duration + hold + drop > 5000)
+        throw Error("COMPUTER_DRAG_DURATION: hold_ms + duration_ms + drop_ms must be at most 5000");
+    Json path = Json::array();
+    if (args.contains("path")) {
+        if (args.contains("x") || args.contains("y") || args.contains("end_x") || args.contains("end_y"))
+            throw Error("COMPUTER_DRAG_PATH_INVALID: use path or endpoints, never both");
+        path = args.at("path");
+    } else {
+        if (!args.contains("x") || !args.contains("y") || !args.contains("end_x") || !args.contains("end_y"))
+            throw Error("COMPUTER_DRAG_PATH_INVALID: provide path or x, y, end_x and end_y");
+        path.push_back(Json{{"x", args.at("x")}, {"y", args.at("y")}});
+        path.push_back(Json{{"x", args.at("end_x")}, {"y", args.at("end_y")}});
+    }
+    if (!path.is_array() || path.size() < 2 || path.size() > 256)
+        throw Error("COMPUTER_DRAG_PATH_INVALID");
+    for (const auto& point : path)
+        for (const auto* axis : {"x", "y"})
+            if (!point.contains(axis) || !point.at(axis).is_number_integer() || point.at(axis) < 0 ||
+                point.at(axis) > 32767)
+                throw Error("COMPUTER_DRAG_PATH_INVALID");
+    // Preserve every original waypoint, including repeated points for pauses.
+    const auto segments = path.size() - 1;
+    const auto steps =
+        std::min<std::size_t>(255 / segments, static_cast<std::size_t>(duration + 16) / (17 * segments));
+    if (steps < 2 || !json_bool(args, "interpolate", true))
+        return path;
+    Json result = Json::array({path.front()});
+    for (std::size_t i = 1; i < path.size(); ++i) {
+        for (std::size_t j = 1; j <= steps; ++j) {
+            Json point;
+            for (const auto* axis : {"x", "y"}) {
+                const auto from = path[i - 1].at(axis).get<unsigned>(), to = path[i].at(axis).get<unsigned>();
+                point[axis] = (from * (steps - j) + to * j + steps / 2) / steps;
+            }
+            result.push_back(std::move(point));
+        }
+    }
+    return result;
+}
+
 #ifdef _WIN32
 namespace {
 struct Rectangle {
@@ -381,10 +424,11 @@ ImageCapture ComputerUse::perform(const Json& arguments, const Cancel& cancel) {
     const auto action = json_string(arguments, "action");
     const std::map<std::string, std::set<std::string>> fields{
         {"observe", {"window_id", "max_width", "quality"}},
-        {"click", {"x", "y", "button"}},
+        {"click", {"x", "y", "button", "hold_ms"}},
         {"double_click", {"x", "y", "button"}},
         {"move", {"x", "y"}},
-        {"drag", {"path", "button", "duration_ms"}},
+        {"drag",
+         {"path", "x", "y", "end_x", "end_y", "button", "duration_ms", "hold_ms", "drop_ms", "interpolate"}},
         {"scroll", {"x", "y", "scroll_x", "scroll_y"}},
         {"type", {"text"}},
         {"key", {"keys", "hold_ms"}},
@@ -456,7 +500,7 @@ ImageCapture ComputerUse::perform(const Json& arguments, const Cancel& cancel) {
                 static_cast<LONG>(bounds.top + y * bounds.height / observation.image_height)};
     };
     const auto duration = json_uint(arguments, "duration_ms", 300);
-    const auto hold = json_uint(arguments, "hold_ms", 0);
+    const auto hold = json_uint(arguments, "hold_ms", action == "click" ? 25 : 0);
     const auto settle = json_uint(arguments, "settle_ms", 100);
     if (duration > 5000 || hold > 5000 || settle > 1000)
         throw Error("COMPUTER_DURATION_OUT_OF_RANGE");
@@ -464,10 +508,7 @@ ImageCapture ComputerUse::perform(const Json& arguments, const Cancel& cancel) {
     if (action == "click" || action == "double_click" || action == "move" || action == "scroll")
         points.push_back(point(arguments));
     if (action == "drag") {
-        const auto path = arguments.value("path", Json::array());
-        if (!path.is_array() || path.size() < 2 || path.size() > 256)
-            throw Error("COMPUTER_DRAG_PATH_INVALID");
-        for (const auto& entry : path)
+        for (const auto& entry : computer_drag_path(arguments))
             points.push_back(point(entry));
     }
     const auto button = json_string(arguments, "button", "left");
@@ -535,7 +576,7 @@ ImageCapture ComputerUse::perform(const Json& arguments, const Cancel& cancel) {
         ensure_current(observation.window, compare_title);
     };
     auto point_owner = [&](POINT target) {
-        current();
+        current(action == "drag");
         const auto hit = WindowFromPoint(target);
         if (!hit || (GetAncestor(hit, GA_ROOT) != observation.window.handle &&
                      GetAncestor(hit, GA_ROOTOWNER) != observation.window.handle &&
@@ -568,7 +609,10 @@ ImageCapture ComputerUse::perform(const Json& arguments, const Cancel& cancel) {
                         release_input(mouse_event(up));
                 });
                 send_input(mouse_event(down), attempted);
-                delay(25, cancel);
+                if (action == "click" && arguments.contains("hold_ms"))
+                    computer_pointer_motion(1, hold, 0, 0, [&] { current(true); }, [](std::size_t) {});
+                else
+                    delay(25, cancel);
                 send_input(mouse_event(up), attempted);
                 held = false;
                 if (i + 1 < count)
@@ -584,16 +628,10 @@ ImageCapture ComputerUse::perform(const Json& arguments, const Cancel& cancel) {
                     release_input(mouse_event(up));
             });
             send_input(mouse_event(down), attempted);
-            const auto started = Clock::now();
-            for (std::size_t i = 1; i < points.size(); ++i) {
-                const auto target_time =
-                    started + Millis(static_cast<Millis::rep>(duration * i / (points.size() - 1)));
-                if (Clock::now() < target_time)
-                    delay(static_cast<unsigned>(
-                              std::chrono::duration_cast<Millis>(target_time - Clock::now()).count()),
-                          cancel);
-                move(points[i]);
-            }
+            computer_pointer_motion(
+                points.size(), hold, duration, json_uint(arguments, "drop_ms", 0), [&] { current(true); },
+                [&](std::size_t i) { move(points[i]); });
+            point_owner(points.back());
             send_input(mouse_event(up), attempted);
             held = false;
         }
@@ -714,6 +752,10 @@ ImageCapture ComputerUse::perform(const Json& arguments, const Cancel& cancel) {
         capture.metadata["usage_type"] = "computer_use";
         capture.metadata["action"] = action;
         capture.metadata["input_events_sent"] = attempted;
+        if (action == "drag") {
+            capture.metadata["drag_points"] = points.size();
+            capture.metadata["scheduled_duration_ms"] = hold + duration + json_uint(arguments, "drop_ms", 0);
+        }
         if (action == "scroll") {
             capture.metadata["scroll"] = Json{
                 {"unit", "wheel_notches"},

@@ -1,4 +1,5 @@
 #include "devbox/computer_x11.hpp"
+#include "devbox/computer_use.hpp"
 #include "devbox/native.hpp"
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <algorithm>
@@ -832,10 +833,7 @@ ImageCapture ComputerX11::perform(const Json& args, const Cancel& cancel) {
     if (action == "click" || action == "double_click" || action == "move" || action == "scroll")
         points.push_back(point(args));
     if (action == "drag") {
-        const auto path = args.value("path", Json::array());
-        if (!path.is_array() || path.size() < 2 || path.size() > 256)
-            throw Error("COMPUTER_DRAG_PATH_INVALID");
-        for (const auto& value : path)
+        for (const auto& value : computer_drag_path(args))
             points.push_back(point(value));
     }
     const auto button = json_string(args, "button", "left");
@@ -916,13 +914,16 @@ ImageCapture ComputerX11::perform(const Json& args, const Cancel& cancel) {
         d.unoccluded(o.window);
     };
     auto move = [&](Point p) {
-        current();
+        current(action == "drag");
         send(XCB_MOTION_NOTIFY, 0, p.first, p.second);
     };
     auto tap = [&](std::uint8_t code) {
         ScopeExit release([&] { d.release(XCB_BUTTON_RELEASE, code); });
         send(XCB_BUTTON_PRESS, code);
-        delay(15, cancel);
+        if (action == "click" && args.contains("hold_ms"))
+            computer_pointer_motion(1, hold, 0, 0, [&] { current(true); }, [](std::size_t) {});
+        else
+            delay(15, cancel);
         send(XCB_BUTTON_RELEASE, code);
         release.disarm();
     };
@@ -942,15 +943,9 @@ ImageCapture ComputerX11::perform(const Json& args, const Cancel& cancel) {
             move(points.front());
             ScopeExit release([&] { d.release(XCB_BUTTON_RELEASE, mouse); });
             send(XCB_BUTTON_PRESS, mouse);
-            const auto start = Clock::now();
-            for (std::size_t i = 1; i < points.size(); ++i) {
-                const auto when = start + Millis(duration * i / (points.size() - 1));
-                while (Clock::now() < when) {
-                    current();
-                    delay(10, cancel);
-                }
-                move(points[i]);
-            }
+            computer_pointer_motion(
+                points.size(), hold, duration, json_uint(args, "drop_ms", 0), [&] { current(true); },
+                [&](std::size_t i) { move(points[i]); });
             send(XCB_BUTTON_RELEASE, mouse);
             release.disarm();
         }
@@ -1072,6 +1067,10 @@ ImageCapture ComputerX11::perform(const Json& args, const Cancel& cancel) {
                                    {"coordinate_space", "returned_image_pixels"},
                                    {"instruction", "Inspect this image. Use the new observation_id once. "
                                                    "Observe again after any error or window change."}});
+        if (action == "drag") {
+            image.metadata["drag_points"] = points.size();
+            image.metadata["scheduled_duration_ms"] = hold + duration + json_uint(args, "drop_ms", 0);
+        }
         if (action == "scroll")
             image.metadata["scroll"] = Json{
                 {"unit", "wheel_notches"},

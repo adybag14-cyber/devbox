@@ -18,7 +18,7 @@ struct Rect {
 };
 struct Frame {
     unsigned width, height;
-    std::vector<std::uint8_t> rgb;
+    std::vector<std::uint8_t> bgr;
 };
 struct Analysis {
     double mean, range, black, interior_mean, interior_black;
@@ -123,7 +123,7 @@ std::optional<Frame> copy_frame(Rect rect, HWND window = nullptr, UINT flags = 0
         width = *max_width;
     }
     Frame frame{width, height, std::vector<std::uint8_t>(static_cast<std::size_t>(width) * height * 3)};
-    sample_bgra_to_rgb(bgra, static_cast<unsigned>(rect.width), static_cast<unsigned>(rect.height), frame.rgb,
+    sample_bgra_to_bgr(bgra, static_cast<unsigned>(rect.width), static_cast<unsigned>(rect.height), frame.bgr,
                        width, height, [&] {
                            if (cancel)
                                cancel->check();
@@ -141,7 +141,7 @@ Analysis analyze(const Frame& frame) {
             const double nx = (col + 0.5) / columns;
             const auto x = (static_cast<std::uint64_t>(col) * 2 + 1) * frame.width / (2 * columns);
             const auto offset = static_cast<std::size_t>(y * frame.width + x) * 3;
-            const auto r = frame.rgb[offset], g = frame.rgb[offset + 1], b = frame.rgb[offset + 2];
+            const auto b = frame.bgr[offset], g = frame.bgr[offset + 1], r = frame.bgr[offset + 2];
             const double luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
             const bool dark = r <= 8 && g <= 8 && b <= 8;
             sum += luma;
@@ -163,7 +163,7 @@ Analysis analyze(const Frame& frame) {
             ratio,  imean,
             iratio, (ratio >= 0.985 && mean <= 12) || (iratio >= 0.94 && imean <= 16)};
 }
-std::vector<std::uint8_t> encode_jpeg(const Frame& frame, unsigned quality) {
+std::vector<std::uint8_t> encode_jpeg(Frame& frame, unsigned quality) {
     const auto initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE)
         check(initialized, "initialize WIC COM");
@@ -195,9 +195,7 @@ std::vector<std::uint8_t> encode_jpeg(const Frame& frame, unsigned quality) {
     check(encoded->SetPixelFormat(&format), "set JPEG pixel format");
     if (!IsEqualGUID(format, GUID_WICPixelFormat24bppBGR))
         throw Error("WIC JPEG encoder rejected 24-bit BGR pixels");
-    auto bgr = frame.rgb;
-    for (std::size_t i = 0; i < bgr.size(); i += 3)
-        std::swap(bgr[i], bgr[i + 2]);
+    auto& bgr = frame.bgr;
     check(encoded->WritePixels(frame.height, frame.width * 3, static_cast<UINT>(bgr.size()), bgr.data()),
           "encode Windows capture JPEG");
     check(encoded->Commit(), "commit JPEG frame");
@@ -321,7 +319,7 @@ ImageCapture native_capture(std::optional<std::uint32_t> pid, unsigned quality, 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (!pid) {
         const auto rect = virtual_screen();
-        const auto frame = copy_frame(rect);
+        auto frame = copy_frame(rect);
         return {encode_jpeg(*frame, quality), "image/jpeg",
                 Json{{"capture_mode", "full_display"},
                      {"capture_method", "DesktopCompositorCopy"},

@@ -35,11 +35,33 @@ void contract_checks() {
     require(contract.tool("host_computer_windows")["annotations"]["readOnlyHint"] == true,
             "inventory is read-only");
     const auto input = contract.tool("host_computer_use");
+    const Json drag{{"action", "drag"}, {"x", 100},     {"y", 50},
+                    {"end_x", 0},       {"end_y", 100}, {"duration_ms", 100}};
+    contract.arguments("host_computer_use", drag);
+    auto path = computer_drag_path(drag);
+    require(path.size() == 7 && path.front()["x"] == 100 && path.back()["x"] == 0 && path[3]["x"] == 50 &&
+                path[3]["y"] == 75,
+            "smooth reverse drag and exact endpoints");
+    auto custom = drag;
+    custom["interpolate"] = false;
+    require(computer_drag_path(custom).size() == 2, "exact drag option");
+    custom["drop_ms"] = 4800;
+    custom["hold_ms"] = 101;
+    rejects([&] { computer_drag_path(custom); }, "DRAG_DURATION");
+    custom = drag;
+    custom["path"] = path;
+    rejects([&] { computer_drag_path(custom); }, "DRAG_PATH_INVALID");
+    custom = drag;
+    custom.erase("end_y");
+    rejects([&] { computer_drag_path(custom); }, "DRAG_PATH_INVALID");
+    const auto dense = computer_drag_path(Json{{"path", path}, {"duration_ms", 5000}});
+    require(dense.size() <= 256 && dense[dense.size() / 2] == path[3], "bounded path retains waypoints");
     require(input["annotations"]["readOnlyHint"] == false && input["annotations"]["idempotentHint"] == false,
             "computer input cannot be advertised as read-only or safe to repeat");
     for (const auto bad :
          {Json{{"action", "type"}, {"text", std::string(4097, 'x')}},
           Json{{"action", "click"}, {"x", -1}, {"y", 0}}, Json{{"action", "key"}, {"hold_ms", 5001}},
+          Json{{"action", "drag"}, {"drop_ms", -1}}, Json{{"action", "drag"}, {"end_x", 32768}},
           Json{{"action", "key_sequence"}, {"sequence", Json::array()}},
           Json{{"action", "key_sequence"}, {"sequence", {{{"keys", {"UP"}}, {"duration_ms", 0}}}}},
           Json{{"action", "execute_script"}}, Json{{"action", "observe"}, {"command", "anything"}}})
@@ -563,7 +585,18 @@ void native_checks() {
     act(Json{{"action", "drag"},
              {"path", {position(330, 180), position(420, 230), position(500, 290)}},
              {"duration_ms", 300}});
-    require(fixture.drag_moves >= 2 && fixture.up >= 2, "drag path and mouse release");
+    require(fixture.drag_moves > 2 && fixture.up >= 2, "interpolated drag path and mouse release");
+    auto endpoints = position(500, 290);
+    const auto target = position(330, 180);
+    endpoints.update(Json{{"action", "drag"},
+                          {"end_x", target.at("x")},
+                          {"end_y", target.at("y")},
+                          {"duration_ms", 100},
+                          {"hold_ms", 30},
+                          {"drop_ms", 40}});
+    act(endpoints);
+    require(frame.metadata["drag_points"] == 7 && frame.metadata["scheduled_duration_ms"] == 170,
+            "endpoint drag timing");
     auto twice = position(360, 185);
     twice["action"] = "double_click";
     act(twice);
