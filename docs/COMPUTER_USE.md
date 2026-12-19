@@ -1,8 +1,8 @@
 # Native computer use
 
-The C++23 MCP exposes `host_computer_windows` and `host_computer_use` alongside the frozen 45-tool compatibility surface and other native extensions. The current version and tool count come from the [generated manifest](TOOL_MANIFEST.md). Computer input is supported on the interactive Windows host runtime with `ENABLE_HOST_EXEC=true`. Other operating systems explicitly report unsupported input; Docker mode does not direct mouse or keyboard events into a container.
+The C++23 MCP exposes `host_computer_windows` and `host_computer_use` alongside the frozen 45-tool compatibility surface and other native extensions. The current version and tool count come from the [generated manifest](TOOL_MANIFEST.md). Computer input requires host mode with `ENABLE_HOST_EXEC=true` and an interactive Windows desktop or a local Linux X11 desktop with `DEVBOX_COMPUTER_USE_X11=1`, DISPLAY and XTEST. Wayland-only sessions, Android and Docker input are unsupported.
 
-These tools use native Windows window/process APIs, SendInput, and GDI/WIC screenshots. They do not evaluate browser JavaScript or run a shell. Existing capture tools remain available for read-only capture.
+Windows uses native window/process APIs, SendInput and GDI/WIC JPEG screenshots. Linux uses XCB, XTEST and PNG screenshots. Existing capture tools remain available for read-only capture.
 
 ## Services in Windows session 0
 
@@ -48,9 +48,9 @@ Use a new returned ID for every example; they are not interchangeable. Literal t
 | Action | Fields |
 |---|---|
 | `observe` | `window_id`; optional `max_width` 640–1920 (default 1600), `quality` 30–90 (default 70) |
-| `click`, `double_click` | `observation_id`, `x`, `y`; optional `button` left/right/middle |
+| `click`, `double_click` | `observation_id`, `x`, `y`, optional `button` left/right/middle. A single click accepts `hold_ms` 0–5000 for long presses. |
 | `move` | `observation_id`, `x`, `y` |
-| `drag` | `observation_id`, `path` of 2–256 `{x,y}` points; optional `button`, `duration_ms` |
+| `drag` | `observation_id` and either `x`, `y`, `end_x`, `end_y` or a `path` of 2–256 `{x,y}` points. Optional `button`, `hold_ms`, `duration_ms`, `drop_ms`, `interpolate`. |
 | `scroll` | `observation_id`, `x`, `y`, nonzero `scroll_y` or `scroll_x`; positive means down/right; each axis ±20 wheel notches |
 | `type` | `observation_id`, `text`, at most 4096 Unicode characters |
 | `key` | `observation_id`, `keys` chord; optional `hold_ms` 0–5000 |
@@ -68,6 +68,18 @@ The guard also rejects Ctrl+Esc (including Ctrl+Shift+Esc), Alt+Tab, and Alt+Esc
 ```
 
 This is a bounded, preplanned gesture. Use it where intermediate input is predictable; it does not inspect changing application content between segments. Window identity, bounds, foreground and desktop checks continue during execution. Re-observe after the returned image or an uncertain outcome. The action was introduced as an additive computer-use schema change. Refresh the client after any schema change; the current contract also includes the research extensions. Capabilities report the segment and duration limits.
+
+## Click and drag
+
+For a slider or selection, press at the first point, wait 100 ms for the app to register it, travel for 400 ms and pause 60 ms before releasing. All coordinates refer to the latest image.
+
+```json
+{"action":"drag","observation_id":"<latest ID>","x":120,"y":250,"end_x":410,"end_y":250,"hold_ms":100,"duration_ms":400,"drop_ms":60}
+```
+
+Supply a path instead of endpoints to turn corners. Each segment gets the same time. Interpolation preserves the given points and adds intermediate moves up to a total of 256. Use `interpolate:false` for exact waypoints. Both pauses default to zero. Their sum with the travel time must be at most 5000 ms. A single click with `hold_ms` performs a stationary press.
+
+Drag results include `drag_points` and `scheduled_duration_ms`. Check the new image to verify the drop. A window change or cancellation during a hold can interrupt the gesture. Devbox attempts to release the button and never retries the gesture.
 
 ## Bounds, ownership, and outcomes
 

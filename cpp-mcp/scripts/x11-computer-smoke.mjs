@@ -128,6 +128,24 @@ try {
   await act('key_sequence',{sequence:[{keys:['UP'],duration_ms:30},{keys:['UP','RIGHT'],duration_ms:30},{keys:[],duration_ms:10}]});
   await act('drag',{path:[{x:100,y:200},{x:250,y:200},{x:400,y:200}],duration_ms:100});
   assert.match(window.output(),/motion 400 200/);
+  const gesture={x:400,y:200,end_x:100,end_y:260,hold_ms:50,duration_ms:100,drop_ms:40};
+  const first=window.output().length;
+  await reject({action:'drag',observation_id:observed.data.observation_id,...gesture,drop_ms:4999},/DRAG_DURATION/);
+  await reject({action:'drag',observation_id:observed.data.observation_id,...gesture,end_x:800},/COORDINATES_OUTSIDE_IMAGE/);
+  assert(!window.output().slice(first).includes('button_down'));
+  const started=performance.now();
+  await act('drag',gesture);
+  assert(performance.now()-started>=185);
+  assert.equal(observed.data.drag_points,7);
+  assert.equal(observed.data.scheduled_duration_ms,190);
+  assert.match(window.output().slice(first),/button_down 1[\s\S]*motion 250 230[\s\S]*motion 100 260[\s\S]*button_up 1/);
+  const cancelDrag=new AbortController(), startDrag=window.output().length;
+  const pendingDrag=client.callTool({name:'host_computer_use',arguments:{action:'drag',observation_id:observed.data.observation_id,...gesture,hold_ms:4000}},undefined,{signal:cancelDrag.signal}).catch(()=>{});
+  await until(()=>window.output().slice(startDrag).includes('button_down 1'),()=>window.output());
+  cancelDrag.abort();await pendingDrag;
+  await until(()=>window.output().slice(startDrag).includes('button_up 1'),()=>window.output());
+  assert(!window.output().slice(startDrag).includes('motion 100 260'));
+  await observe();await act('click',{x:120,y:150,hold_ms:50});
   await reject({action:'key',observation_id:observed.data.observation_id,keys:['CTRL','ALT','F1']},/COMPUTER_SYSTEM_SHORTCUT_DENIED/);
   async function control(command){const start=window.output().length;window.handle.stdin.write(command+'\n');await until(()=>window.output().slice(start).includes('ack '+command),()=>window.output());}
   await control('title');await reject({action:'click',observation_id:observed.data.observation_id,x:100,y:100},/COMPUTER_STALE_OBSERVATION/);
